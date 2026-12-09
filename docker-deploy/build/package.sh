@@ -36,7 +36,6 @@ echo "  -> $(ls "$ARCHIVE".part-* | wc -l) partes"
 cp "$DEPLOY_DIR/docker-compose.yml" .
 cp "$DEPLOY_DIR/.env.example" .
 cp "$DEPLOY_DIR/cambiar-modelo.sh" .
-cp "$DEPLOY_DIR/generar-certificado.sh" .
 cp "$DEPLOY_DIR/ACTUALIZAR-EN-EL-SERVIDOR.txt" .
 
 # El servidor compara la fecha de creacion de la imagen cargada con la linea
