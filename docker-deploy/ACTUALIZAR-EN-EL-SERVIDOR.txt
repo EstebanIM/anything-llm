@@ -16,11 +16,14 @@
  data/server-storage se hace con la aplicacion detenida, justo antes de
  recrearla (paso 4), y la vuelta atras (paso R) lo restaura.
 
- IASMAR responde en https://IP_SERVIDOR:2603 con un certificado autofirmado
- que se genera en el servidor la primera vez (paso 4.1); la direccion
- http:// deja de responder. Cada navegador acepta la advertencia del
- certificado una vez, y el snippet del widget de la otra plataforma se
- cambia la primera vez a https (paso 5.7).
+ IASMAR responde en http://IP_SERVIDOR:2603, sin certificado. Si el
+ servidor venia de la version con HTTPS, la direccion https:// deja de
+ responder: hay que volver a iniciar sesion, el snippet del widget de la
+ otra plataforma se cambia una vez a http (paso 5.7) y la carpeta certs/
+ se borra al limpiar (paso 6).
+
+ La otra plataforma tiene que abrirse por http: una pagina https bloquea
+ un widget http (contenido mixto) y el chat no aparece.
 ===============================================================================
 
 
@@ -154,8 +157,9 @@ cd ~/anythingllm-deploy
 cp -p docker-compose.yml docker-compose.yml.anterior
 
  3.5  Las diferencias tienen que estar solo en el bloque del servicio
-      anythingllm (en la primera actualizacion con HTTPS: entrypoint,
-      ENABLE_HTTPS, HTTPS_CERT_PATH, HTTPS_KEY_PATH, ./certs y healthcheck).
+      anythingllm (si el servidor venia de la version con HTTPS, se quitan
+      entrypoint, ENABLE_HTTPS, HTTPS_CERT_PATH, HTTPS_KEY_PATH, ./certs y
+      healthcheck).
       Si aparecen cambios en llama-llm, llama-embed o chroma, alguien los
       ajusto en el servidor: no seguir sin revisarlos. Si no imprime nada,
       el compose no cambio desde la actualizacion anterior: seguir.
@@ -164,42 +168,34 @@ diff docker-compose.yml.anterior ~/iasmar-paquete/docker-compose.yml
 
 cp ~/iasmar-paquete/docker-compose.yml .
 
-cp ~/iasmar-paquete/generar-certificado.sh .
-
 cp ~/iasmar-paquete/cambiar-modelo.sh .
 
 cp ~/iasmar-paquete/ACTUALIZAR-EN-EL-SERVIDOR.txt .
 
- 3.6  No tiene que imprimir nada. Si imprime un error, no seguir: volver
+ 3.6  El .env no puede activar HTTPS: tiene que imprimir 0. Si imprime otro
+      numero, borrar del .env las lineas que muestra el segundo comando
+      (nano .env) y repetir.
+
+grep -c HTTPS .env
+
+grep -n HTTPS .env
+
+ 3.7  No tiene que imprimir nada. Si imprime un error, no seguir: volver
       atras con el paso R.
 
 sudo docker compose config -q
 
 
 -------------------------------------------------------------------------------
- 4.  SERVIDOR  -  certificado, respaldo y recrear
+ 4.  SERVIDOR  -  respaldo y recrear
 -------------------------------------------------------------------------------
 
- 4.1  El certificado. Si lista cert.pem y key.pem, ya existe: seguir con el
-      4.2. Si dice "No such file or directory", es la primera vez: generarlo
-      SIN sudo, con la IP (y el nombre, si tambien se usa) con que se abre
-      IASMAR, sin puerto ni https://.
-
-ls certs
-
-      (solo la primera vez)
-      bash generar-certificado.sh IP_SERVIDOR
-
-      Tiene que imprimir "Certificado generado en .../certs". Si ademas
-      imprime un AVISO del UID 1000, correr la linea "sudo chown 1000:1000
-      ..." que muestra el aviso.
-
- 4.2  Cuanto pesa lo que se respalda (comprimido ocupa menos):
+ 4.1  Cuanto pesa lo que se respalda (comprimido ocupa menos):
 
 sudo du -sh data/server-storage
 
- 4.3  Detener solo la aplicacion y respaldar sus datos. Desde aqui IASMAR no
-      responde hasta el 4.5: correr estos pasos seguidos. El tar puede
+ 4.2  Detener solo la aplicacion y respaldar sus datos. Desde aqui IASMAR no
+      responde hasta el 4.4: correr estos pasos seguidos. El tar puede
       tardar unos minutos.
 
 sudo docker compose stop anythingllm
@@ -208,11 +204,11 @@ mkdir -p respaldos
 
 sudo tar -czf respaldos/server-storage-$(date +%F).tar.gz -C data server-storage
 
- 4.4  El respaldo de hoy tiene que pesar mas de 0:
+ 4.3  El respaldo de hoy tiene que pesar mas de 0:
 
 ls -la respaldos
 
- 4.5  Recrear solo la aplicacion (--no-deps: llama.cpp y Chroma no se
+ 4.4  Recrear solo la aplicacion (--no-deps: llama.cpp y Chroma no se
       tocan):
 
 sudo docker compose up -d --no-deps --force-recreate anythingllm
@@ -222,19 +218,19 @@ sudo docker compose up -d --no-deps --force-recreate anythingllm
  5.  SERVIDOR  -  comprobar
 -------------------------------------------------------------------------------
 
- 5.1  Tiene que aparecer "Primary server in HTTPS mode listening on port
+ 5.1  Tiene que aparecer "Primary server in HTTP mode listening on port
       3031". Tarda menos de un minuto: si todavia no aparece, repetir. Si
-      aparece "ERROR: falta el certificado HTTPS", ver "Si algo falla".
+      dice "HTTPS mode", ver "Si algo falla".
 
 sudo docker compose logs --tail 30 anythingllm
 
  5.2  Tiene que imprimir {"online":true}:
 
-curl -k https://localhost:2603/api/ping
+curl http://localhost:2603/api/ping
 
- 5.3  Por http ya no responde: tiene que imprimir 000.
+ 5.3  Por https ya no responde: tiene que imprimir 000.
 
-curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 http://localhost:2603/api/ping
+curl -sk -o /dev/null -w '%{http_code}\n' --max-time 5 https://localhost:2603/api/ping
 
  5.4  Pasado un minuto, tiene que imprimir "healthy 0" (sano y sin
       reinicios):
@@ -246,25 +242,24 @@ sudo docker inspect --format '{{.State.Health.Status}} {{.RestartCount}}' anythi
 
 sudo docker compose ps
 
- 5.6  En el navegador del PC con intranet. Aparece "La conexion no es
-      privada": pulsar "Configuracion avanzada" (o "Avanzado") y el enlace
-      para continuar al sitio. Entrar con la cuenta de siempre: tienen que
-      estar los espacios de trabajo y los chats de antes.
+ 5.6  En el navegador del PC con intranet, sin advertencia de certificado.
+      Si se venia de https, la sesion no se conserva (el navegador la guarda
+      por direccion): entrar con la cuenta de siempre. Tienen que estar los
+      espacios de trabajo y los chats de antes.
 
-https://IP_SERVIDOR:2603
+http://IP_SERVIDOR:2603
 
  5.7  El widget. En Ajustes > Incrustaciones de chat > Widgets, abrir el
       codigo del widget: data-base-api-url y src tienen que empezar con
-      https://IP_SERVIDOR:2603. La primera vez con HTTPS, copiar ese codigo
-      y pegarlo en la otra plataforma en lugar del snippet anterior;
-      despues ya no cambia.
+      http://IP_SERVIDOR:2603. Si el servidor venia de la version con HTTPS,
+      copiar ese codigo y pegarlo en la otra plataforma en lugar del snippet
+      anterior; despues ya no cambia.
       Si el chat de la otra plataforma se sigue viendo como antes de esta
       actualizacion, recargarla con Ctrl+F5: el navegador guardo el widget
       anterior.
-      Cada persona que use el chat en la otra plataforma tiene que abrir una
-      vez https://IP_SERVIDOR:2603 en su navegador y aceptar la advertencia,
-      o el chat no aparece. Chrome y Edge la olvidan a los pocos dias:
-      cuando deje de aparecer, se repite.
+      La otra plataforma tiene que estar abierta por http://. Si su
+      direccion empieza con https://, el navegador bloquea el widget y el
+      chat no aparece (ver "Si algo falla").
 
 
 -------------------------------------------------------------------------------
@@ -281,9 +276,14 @@ sudo docker rmi anythingllm-iasmar:anterior
 
 rm -rf ~/iasmar-paquete
 
- 6.1  Tiene que listar, entre otros: .env  ACTUALIZAR-EN-EL-SERVIDOR.txt
-      cambiar-modelo.sh  certs  data  docker-compose.yml
-      generar-certificado.sh  respaldos
+ 6.1  Lo que quedo de la version con HTTPS (si no existe, no imprime nada):
+
+sudo rm -rf ~/anythingllm-deploy/certs
+
+rm -f ~/anythingllm-deploy/generar-certificado.sh
+
+ 6.2  Tiene que listar, entre otros: .env  ACTUALIZAR-EN-EL-SERVIDOR.txt
+      cambiar-modelo.sh  data  docker-compose.yml  respaldos
 
 ls -A ~/anythingllm-deploy
 
@@ -298,8 +298,8 @@ cd ~/anythingllm-deploy
 
 sudo docker compose stop anythingllm
 
- R.2  Los datos, solo si ya se corrio el 4.5 (la version nueva llego a
-      arrancar). Se pierde lo que se haya hecho en IASMAR desde el 4.3. Con
+ R.2  Los datos, solo si ya se corrio el 4.4 (la version nueva llego a
+      arrancar). Se pierde lo que se haya hecho en IASMAR desde el 4.2. Con
       la fecha del respaldo en vez de AAAA-MM-DD:
 
 sudo mv data/server-storage data/server-storage.fallida
@@ -315,7 +315,9 @@ sudo docker tag anythingllm-iasmar:anterior anythingllm-iasmar:deploy
 sudo docker compose up -d --no-deps --force-recreate anythingllm
 
  R.4  Una de las dos lineas tiene que imprimir {"online":true}: la primera
-      si lo anterior era la version sin HTTPS, la segunda si ya tenia HTTPS.
+      si lo anterior ya era HTTP, la segunda si era la version con HTTPS. Si
+      se volvio a HTTPS y el snippet del widget ya se habia cambiado a http
+      en el 5.7, volver a pegar el de https en la otra plataforma.
 
 curl -s --max-time 5 http://localhost:2603/api/ping
 
@@ -336,25 +338,19 @@ rm docker-compose.yml.anterior
  SI ALGO FALLA
 -------------------------------------------------------------------------------
 
- - El log dice "ERROR: falta el certificado HTTPS" y el contenedor se
-   reinicia: no existe certs/ o el contenedor no puede leer la clave. Correr
-   el 4.1 (y el chown que indique el AVISO) y despues:
+ - El log dice "HTTPS mode" o se cae buscando un certificado: el .env
+   tiene ENABLE_HTTPS. Correr el 3.6 y despues:
 
    sudo docker compose up -d --no-deps --force-recreate anythingllm
-
- - generar-certificado.sh dice "no se puede escribir en .../certs": Docker
-   creo esa carpeta como root al arrancar sin ella. Correr el "sudo chown"
-   que muestra y repetir el 4.1.
-
- - generar-certificado.sh dice "Ya existe un certificado": no hace falta otro.
-   Regenerarlo obliga a cada navegador a aceptar de nuevo la advertencia.
 
  - Un sha256sum dice FAILED: el archivo se corrompio al copiarlo. Volver a
    copiarlo desde el disco y repetir.
 
- - El chat no aparece en la otra plataforma: en ese navegador, abrir
-   https://IP_SERVIDOR:2603, aceptar la advertencia y recargar la otra
-   plataforma. Si sigue sin aparecer, revisar que su snippet diga https.
+ - El chat no aparece en la otra plataforma: revisar que su snippet diga
+   http://IP_SERVIDOR:2603 y recargarla con Ctrl+F5. Si la otra plataforma
+   se abre por https://, el navegador bloquea el widget http (en la consola
+   del navegador, F12, aparece "Mixed Content"): la plataforma tiene que
+   servirse por http, o volver a la version con HTTPS con el paso R.
 
  Para ver que pasa:
 

@@ -10,14 +10,14 @@ Cómo se arma el paquete de IASMAR y qué reglas cumple en el servidor interno, 
 
 1.3 Linux x86_64 (`linux/amd64`). Docker corre como root: cada `docker` va con `sudo`.
 
-1.4 Todos los proyectos se abren con la misma IP y distinto puerto. IASMAR responde por `https` con un certificado autofirmado: una plataforma interna servida por HTTPS incrusta su widget de chat, y el navegador bloquea un widget cargado desde `http://`.
+1.4 Todos los proyectos se abren con la misma IP y distinto puerto. IASMAR responde por `http`, sin certificado. Una plataforma interna incrusta su widget de chat; esa plataforma también tiene que abrirse por `http://`, porque el navegador bloquea un widget `http://` dentro de una página `https://` (contenido mixto).
 
 1.5 Lo que ocupa IASMAR:
 
 | Recurso             | IASMAR                                                                          |
 | ------------------- | ------------------------------------------------------------------------------- |
 | Proyecto de compose | `anythingllm-deploy`                                                            |
-| Puerto publicado    | `2603` (HTTPS)                                                                  |
+| Puerto publicado    | `2603` (HTTP)                                                                   |
 | Carpeta             | `~/anythingllm-deploy`, en la carpeta personal del usuario que lo instaló       |
 | Respaldos           | `~/anythingllm-deploy/respaldos`                                                |
 | Imagen propia       | `anythingllm-iasmar:deploy` (y `:anterior` durante una actualización)           |
@@ -40,9 +40,9 @@ Antes de usar un puerto, nombre o carpeta nuevos, la guía comprueba en el servi
 
 2.4 **Puerto propio:** solo `anythingllm` publica puerto (`2603`). llama.cpp y Chroma quedan dentro de la red del compose.
 
-2.5 **Sin proxy compartido:** AnythingLLM sirve HTTPS por sí mismo (`ENABLE_HTTPS`). No se agregan rutas al proxy de otro proyecto.
+2.5 **Sin proxy compartido:** AnythingLLM publica su propio puerto. No se agregan rutas al proxy de otro proyecto.
 
-2.6 **Carpeta propia:** `~/anythingllm-deploy`, con su `.env`, sus certificados (`certs/`), sus datos (`data/`) y sus respaldos (`respaldos/`). Quedó en la carpeta personal desde la instalación y no en `/opt/<proyecto>/`; moverla es un cambio aparte.
+2.6 **Carpeta propia:** `~/anythingllm-deploy`, con su `.env`, sus datos (`data/`) y sus respaldos (`respaldos/`). Quedó en la carpeta personal desde la instalación y no en `/opt/<proyecto>/`; moverla es un cambio aparte.
 
 2.7 **Bases de datos propias:** SQLite dentro de `data/server-storage` y un Chroma propio en `data/chroma`.
 
@@ -62,13 +62,11 @@ Antes de usar un puerto, nombre o carpeta nuevos, la guía comprueba en el servi
 
 3.4 `restart: unless-stopped` en todos los servicios.
 
-3.5 **HTTPS:**
+3.5 **HTTP:**
 
-- `generar-certificado.sh` crea el certificado en el servidor, en `certs/`: RSA 2048, 10 años, `CA:FALSE`, con SAN por cada IP o nombre recibido. La dirección se pasa como argumento y nunca entra al repositorio ni al paquete.
-- El compose lo monta de solo lectura en `/app/certs`.
-- El `entrypoint` no arranca sin un certificado legible y lo explica en el log.
-- El healthcheck consulta por HTTPS.
-- Cada navegador acepta la advertencia una vez. Chrome y Edge la olvidan a los pocos días, y sin esa aceptación el widget incrustado no carga ni avisa.
+- IASMAR se sirve por HTTP, con el arranque y el healthcheck propios de la imagen.
+- `ENABLE_HTTPS` no se define en el compose ni en el `.env`: AnythingLLM activa HTTPS con cualquier valor, incluso `false`. La guía lo comprueba en cada actualización.
+- Antes se servía por HTTPS con un certificado autofirmado en `certs/`. Al pasar a HTTP, la guía borra `certs/` y `generar-certificado.sh` en el paso de limpieza, cuando ya no hace falta volver atrás. Los navegadores pierden la sesión, que estaba guardada para la dirección `https://`, y el snippet del widget de la otra plataforma se cambia una vez a `http://`.
 
 3.6 La base se migra sola al arrancar la imagen (`prisma migrate deploy`). Por eso el respaldo se hace con la aplicación detenida, antes de recrearla, y volver atrás implica restaurar ese respaldo.
 
@@ -99,21 +97,21 @@ git status --porcelain .dockerignore
 4.3 `docker-deploy/build/package.sh` arma `docker-deploy/transfer/`. Con `BUILD=1`, construye la imagen antes. El paquete contiene:
 
 - La imagen comprimida en partes de 1 GB (`01-anythingllm-image.tar.gz.part-*`) y su `.sha256`.
-- `docker-compose.yml`, `.env.example`, `cambiar-modelo.sh` y `generar-certificado.sh`.
+- `docker-compose.yml`, `.env.example` y `cambiar-modelo.sh`.
 - `ACTUALIZAR-EN-EL-SERVIDOR.txt`.
 - `VERSION.txt`, con el commit, la fecha y la fecha de creación de la imagen. El servidor compara esa fecha con la de la imagen cargada; el ID de la imagen puede cambiar entre el almacén de containerd de Docker Desktop y el del servidor.
 - `CHECKSUMS.txt`, con la huella de cada archivo.
 
 4.4 Solo viaja la imagen de la aplicación. llama.cpp, Chroma, los modelos GGUF, el driver NVIDIA y el NVIDIA Container Toolkit ya están en el servidor.
 
-4.5 No viajan el `.env` real, `certs/`, `data/` ni el repositorio.
+4.5 No viajan el `.env` real, `data/` ni el repositorio.
 
 4.6 Antes de entregar, se ensaya en el PC, en una carpeta fuera del repositorio:
 
 - Copiar el `docker-compose.yml` del paquete y un `.env` de prueba creado desde `.env.example` con secretos nuevos.
-- Generar un certificado de prueba con `bash generar-certificado.sh localhost 127.0.0.1` y levantar solo la aplicación con `docker compose up -d --no-deps anythingllm`.
-- Comprobar que `curl -k https://localhost:2603/api/ping` responde, que el contenedor queda `healthy` y que, sin certificado, el log muestra el error en vez de arrancar.
-- Para ver la interfaz y el widget, usar Chrome o Edge y aceptar la advertencia; algunos navegadores integrados en otras aplicaciones no dejan aceptar certificados autofirmados.
+- Levantar solo la aplicación con `docker compose up -d --no-deps anythingllm`.
+- Comprobar que el log dice `Primary server in HTTP mode`, que `curl http://localhost:2603/api/ping` responde `{"online":true}` y que el contenedor queda `healthy`.
+- Abrir `http://localhost:2603` para ver la interfaz y el widget.
 - Al terminar, `docker compose down` y borrar la carpeta.
 
 ## 5. La guía (.txt)
@@ -135,7 +133,7 @@ git status --porcelain .dockerignore
 - Guarda el compose en uso como `docker-compose.yml.anterior` y revisa con `diff` que solo cambie el servicio `anythingllm`.
 - Detiene solo la aplicación, respalda `data/server-storage` en `respaldos/` con la fecha en el nombre y comprueba que el respaldo pese más de 0.
 - Recrea solo la aplicación (`up -d --no-deps --force-recreate anythingllm`).
-- Comprueba el log, el ping por HTTPS, el healthcheck y que llama.cpp y Chroma no se reiniciaron.
+- Comprueba el log, el ping por HTTP, que el .env no active HTTPS, el healthcheck y que llama.cpp y Chroma no se reiniciaron.
 - Tiene una sección de vuelta atrás: restaura los datos, el compose y la imagen anteriores.
 
 5.4 Los comandos de `docker compose` se ejecutan dentro de `~/anythingllm-deploy`, para que nunca actúen sobre otro proyecto.
@@ -145,5 +143,5 @@ git status --porcelain .dockerignore
 - `docker system prune`, `docker image prune`, `docker volume prune` ni `docker network prune`: borran cosas de todos los proyectos.
 - `docker compose down` ni un `up -d` sin `--no-deps anythingllm`: bajan o recrean también llama.cpp y Chroma, y el modelo vuelve a cargarse.
 - Reiniciar el servicio de Docker o el servidor: baja todos los proyectos.
-- Sobrescribir el `.env` del servidor o regenerar el certificado sin necesidad. Regenerarlo obliga a todos los navegadores a aceptar de nuevo la advertencia.
+- Sobrescribir el `.env` del servidor.
 - Tocar carpetas, contenedores, imágenes o respaldos de otro proyecto, o borrar respaldos fuera de `~/anythingllm-deploy/respaldos/`.
