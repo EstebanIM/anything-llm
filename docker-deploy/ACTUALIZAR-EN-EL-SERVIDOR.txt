@@ -28,11 +28,22 @@
 
 
 -------------------------------------------------------------------------------
- 0.  PC PERSONAL  (Git Bash, en C:\anything-llm)  -  construir el paquete
+ 0.  PC PERSONAL  (Git Bash)  -  construir el paquete
 -------------------------------------------------------------------------------
 
  0.1  La imagen se construye desde la copia de trabajo, no desde el ultimo
-      commit: tiene que estar limpia. Esto no tiene que imprimir nada:
+      commit: tiene que estar limpia.
+
+      Primero, ir a la carpeta del repositorio (en cada PC puede ser otra;
+      por ejemplo C:\iasmar\anything-llm) y traer lo ultimo de master:
+
+cd /c/iasmar/anything-llm
+
+git checkout master
+
+git pull
+
+      Esto no tiene que imprimir nada:
 
 git status --short
 
@@ -56,23 +67,34 @@ sha256sum -c CHECKSUMS.txt
 
 cat VERSION.txt
 
- 0.5  Copiar el paquete al disco externo, en una carpeta iasmar-paquete
-      (aqui, con el disco en E:):
-
-cp -r . /e/iasmar-paquete
+ 0.5  Copiar la carpeta docker-deploy/transfer entera, con el nombre
+      iasmar-paquete, al PC con intranet (por ejemplo, pasando por el disco
+      interno). Pesa algo mas de 1 GB. Tienen que llegar todos los
+      archivos, .env.example incluido.
 
 
 -------------------------------------------------------------------------------
- 1.  PC CON INTRANET  (PowerShell, en la carpeta del disco que contiene
-     iasmar-paquete)
+ 1.  PC CON INTRANET  (PowerShell, en la carpeta iasmar-paquete que copiaste)
 -------------------------------------------------------------------------------
 
-cd .\iasmar-paquete
+      Primero, ir a esa carpeta (en cada PC puede ser otra; por ejemplo
+      C:\iasmar-paquete). Si dice "No se encuentra la ruta de acceso", la
+      carpeta esta en otro lugar: buscarla en el explorador y copiar la
+      ruta de la barra de direccion. ls tiene que listar CHECKSUMS.txt,
+      VERSION.txt y las partes 01-anythingllm-image.tar.gz.part-*:
+
+cd C:\iasmar-paquete
+
+ls
 
  1.1  Cada linea tiene que empezar con OK. Si alguna dice MAL, ese archivo se
-      corrompio al copiarlo: volver a copiarlo desde el PC personal.
+      corrompio al copiarlo: volver a copiarlo desde el PC personal. Si dice
+      que no encuentra un archivo, no se copio: copiarlo y repetir.
 
 Get-Content .\CHECKSUMS.txt | ForEach-Object { $h, $f = $_ -split '\s+', 2; $f = $f -replace '^\*?\./', ''; if ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash -eq $h.ToUpper()) { "OK   $f" } else { "MAL  $f" } }
+
+      Subir la carpeta al servidor. El cd .. deja PowerShell en la carpeta
+      que contiene iasmar-paquete:
 
 cd ..
 
@@ -257,6 +279,9 @@ http://IP_SERVIDOR:2603
       Si el chat de la otra plataforma se sigue viendo como antes de esta
       actualizacion, recargarla con Ctrl+F5: el navegador guardo el widget
       anterior.
+      Si el widget tiene dominios permitidos, tienen que decir http:// (el
+      Portal GC desde su version 1.3: http://IP_SERVIDOR:1306), no
+      https://: si no, el widget rechaza los mensajes.
       La otra plataforma tiene que estar abierta por http://. Si su
       direccion empieza con https://, el navegador bloquea el widget y el
       chat no aparece (ver "Si algo falla").
