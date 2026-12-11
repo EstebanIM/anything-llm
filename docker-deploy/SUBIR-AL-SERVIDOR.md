@@ -6,7 +6,7 @@ Cómo se arma el paquete de IASMAR y qué reglas cumple en el servidor interno, 
 
 1.1 No tiene internet, ni node ni pip. En el servidor no se construye ni se descarga nada: la imagen de IASMAR se construye en el PC personal y llega hecha.
 
-1.2 Recorrido: PC personal (construye y empaqueta) → disco externo → PC con intranet (comprueba las huellas y sube con `scp`) → servidor (carga y levanta por `ssh`).
+1.2 Recorrido: PC personal (construye y empaqueta) → disco interno de la empresa → PC con intranet (recibe la carpeta del paquete, comprueba las huellas y sube con `scp`) → servidor (carga y levanta por `ssh`).
 
 1.3 Linux x86_64 (`linux/amd64`). Docker corre como root: cada `docker` va con `sudo`.
 
